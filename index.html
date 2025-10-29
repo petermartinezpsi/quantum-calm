@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Quantum Calm - Música Anti-Ansiedad</title>
+  <script src="https://unpkg.com/tone@14/build/Tone.js"></script>
+  <script src="https://unpkg.com/simplex-noise@4/simplex-noise.js"></script>
+  <style>
+    body { 
+      margin: 0; padding: 0; background: #000; color: #0f0; 
+      font-family: Arial; text-align: center; overflow: hidden;
+    }
+    h1 { margin: 20px; font-size: 24px; }
+    button { 
+      margin: 10px; padding: 15px 25px; font-size: 18px; 
+      background: #0f0; color: #000; border: none; border-radius: 10px; cursor: pointer;
+    }
+    button:hover { background: #0c0; }
+    #visualizer { width: 100%; height: 300px; }
+  </style>
+</head>
+<body>
+  <h1>Quantum Calm</h1>
+  <p>Música ambiental cuántica para ansiedad y foco</p>
+  <button id="start">Iniciar Música</button>
+  <button id="mode">Modo: Ansiedad</button>
+  <canvas id="visualizer"></canvas>
+
+  <script>
+    const noise = new SimplexNoise();
+    let synths = [], reverb, currentMode = 'ansiedad';
+    const canvas = document.getElementById('visualizer');
+    const ctx = canvas.getContext('2d');
+    canvas.width = window.innerWidth; canvas.height = 300;
+
+    async function getQuantumSeed() {
+      try {
+        const res = await fetch('https://qrng.anu.edu.au/API/jsonI.php?length=1&type=hex16');
+        const data = await res.json();
+        return parseInt(data.data[0], 16);
+      } catch { return Math.random() * 1e18; }
+    }
+
+    function fBm(x, y, octaves = 4, persistence = 0.5) {
+      let total = 0, freq = 0.01, amp = 1;
+      for(let i=0; i<octaves; i++) {
+        total += amp * noise.noise2D(x*freq, y*freq);
+        amp *= persistence; freq *= 2;
+      }
+      return total;
+    }
+
+    function drawVisualizer() {
+      ctx.fillStyle = 'rgba(0,0,0,0.1)'; ctx.fillRect(0,0,canvas.width,canvas.height);
+      const time = Date.now() * 0.001;
+      for(let i=0; i<100; i++) {
+        const x = (i/100) * canvas.width;
+        const y = canvas.height/2 + fBm(time + i*0.1, 0, 5) * 100;
+        ctx.fillStyle = `hsl(${(time*10 + i)%360}, 100%, 70%)`;
+        ctx.fillRect(x, y, 3, 3);
+      }
+      requestAnimationFrame(drawVisualizer);
+    }
+
+    async function startMusic() {
+      await Tone.start();
+      const seed = await getQuantumSeed();
+      noise.seed = seed;
+
+      // Limpiar
+      synths.forEach(s => s.dispose());
+      synths = [];
+
+      const notes = [196, 220, 246.94, 293.66, 329.63]; // G3 a E4 (calm)
+      const isTDAH = currentMode === 'tdah';
+      const octaves = isTDAH ? 3 : 5;
+      const bpm = isTDAH ? 70 : 50;
+      Tone.Transport.bpm.value = bpm;
+
+      reverb = new Tone.Reverb(10).toDestination();
+      reverb.wet.value = 0.7;
+
+      for(let i=0; i<5; i++) {
+        const synth = new Tone.PolySynth(Tone.Synth, {
+          oscillator: { type: 'sine' },
+          envelope: { attack: 2, decay: 1, sustain: 0.5, release: 4 }
+        }).connect(reverb).toDestination();
+        synths.push(synth);
+
+        Tone.Transport.scheduleRepeat((time) => {
+          const t = Tone.now();
+          const fractal = fBm(t * 0.05 + i*10, seed * 0.001, octaves);
+          const noteIndex = Math.floor((fractal + 1) * 2.5) % notes.length;
+          const freq = notes[noteIndex] * (1 + fractal * 0.1);
+          const vol = Math.max(0, (fractal + 0.5));
+          if (vol > 0.3) {
+            synth.triggerAttackRelease(freq, '8n', time, vol * 0.3);
+          }
+        }, isTDAH ? '4n' : '2n');
+      }
+
+      Tone.Transport.start();
+      drawVisualizer();
+      document.getElementById('start').textContent = 'Música ON';
+      document.getElementById('start').disabled = true;
+    }
+
+    document.getElementById('start').onclick = startMusic;
+    document.getElementById('mode').onclick = () => {
+      currentMode = currentMode === 'ansiedad' ? 'tdah' : 'ansiedad';
+      document.getElementById('mode').textContent = `Modo: ${currentMode.toUpperCase()}`;
+      Tone.Transport.stop();
+      document.getElementById('start').textContent = 'Iniciar Música';
+      document.getElementById('start').disabled = false;
+    };
+
+    window.addEventListener('resize', () => {
+      canvas.width = window.innerWidth;
+    });
+  </script>
+</body>
+</html>
